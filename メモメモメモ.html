@@ -1,0 +1,267 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>メモ管理</title>
+<style>
+*{margin:0;padding:0;box-sizing:border-box}
+body{display:flex;height:100vh;overflow:hidden;font:11px/1.4 'Segoe UI',sans-serif;background:#f4f6f9}
+
+#m{flex:1;padding:20px;position:relative}
+
+/* サイドバー */
+#s{
+  width:0;
+  background: linear-gradient(135deg, rgba(44,62,80,0.4) 0%, rgba(52,73,94,0.3) 100%);
+  color:#ecf0f1;
+  overflow:hidden;
+  transition:.3s;
+  border-left:2px solid rgba(4, 6, 97, 0.171);
+  position:relative;
+  backdrop-filter:blur(12px);
+  box-shadow:0 12px 32px rgba(0,0,0,0.35);
+  border-radius:0 12px 12px 0;
+}
+#s.o{width:200px;padding:8px}
+
+/* 光の反射アニメーション */
+#s::before{
+  content:'';
+  position:absolute;
+  top:0; left:-50%;
+  width:50%; height:100%;
+  background: linear-gradient(120deg, rgba(255,255,255,0.1) 0%, rgba(255, 255, 255, 0.151) 50%, rgba(255,255,255,0.1) 100%);
+  transform: skewX(-20deg);
+  pointer-events:none;
+}
+
+
+.c{margin:6px 0}
+.c h3{padding:4px 6px;background:rgba(52,73,94,0.6);border-radius:3px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;cursor:pointer}
+.files{padding-left:10px}
+
+.f,.file{
+  padding:3px 6px;
+  white-space:nowrap;
+  overflow:hidden;
+  text-overflow:ellipsis;
+  cursor:pointer;
+  position:relative;
+  border-radius:4px;
+  transition:.2s;
+}
+.f:hover,.file:hover{
+  background: rgba(70,92,113,0.4);
+  backdrop-filter: blur(8px);
+  box-shadow: 0 6px 18px rgba(0,0,0,0.25), inset 0 0 6px rgba(255,255,255,0.05);
+}
+
+.folder::before{content:"📁 "} 
+.file::before{content:"📄 "}
+
+.t{position:fixed;right:0;top:0;width:12px;height:100%;z-index:1000}
+.p{
+  position:absolute;
+  right:5px;
+  top:5px;
+  width:22px;
+  height:22px;
+  background:linear-gradient(#83add4, rgb(27, 91, 134),rgb(59, 190, 230));
+  color:#fff;
+  border-radius:50%;
+  display:flex;
+  align-items:center;
+  justify-content:center;
+  font-size:12px;
+  cursor:pointer;
+  opacity:0;
+  transition:.2s;
+  box-shadow:0 1px 4px #0003;
+}
+
+.p:hover{
+  background:linear-gradient(#a3c0db, rgb(55, 103, 134),rgb(105, 204, 235));
+}
+#s.o .p{opacity:1}
+
+#tip{
+  position:fixed;
+  background: rgba(26,26,26,0.8);
+  color:#fff;
+  padding:10px 12px;
+  border-radius:8px;
+  font:12px 'Courier New';
+  max-width:380px;
+  white-space:pre-wrap;
+  box-shadow:0 10px 30px rgba(0,0,0,0.4), inset 0 0 10px rgba(255,255,255,0.05);
+  pointer-events:none;
+  display:none;
+  z-index:1000;
+  backdrop-filter: blur(8px);
+}
+
+.menu{
+  position:fixed;
+  background: rgba(52,73,94,0.8);
+  color:#fff;
+  border-radius:4px;
+  padding:4px 0;
+  font-size:11px;
+  box-shadow:0 2px 8px #0003;
+  display:none;
+  z-index:2000;
+  min-width:90px;
+  backdrop-filter: blur(5px);
+}
+.menu div{padding:6px 12px;cursor:pointer}
+.menu div:hover{background: rgba(70,92,113,0.7)}
+
+#search{
+  width:100%;
+  padding:4px 6px;
+  margin-bottom:6px;
+  background: rgba(52,73,94,0.6);
+  border:none;
+  border-radius:3px;
+  color:#fff;
+  font-size:10px;
+  outline:none;
+}
+#search::placeholder{color:#95a5a6}
+</style>
+</head>
+<body>
+
+<div id="m">
+  <h1>作業エリア</h1>
+  <p>右端マウス → 検索バーで絞り込み</p>
+</div>
+
+<div class="t" id="t"></div>
+
+<div id="s">
+  <div class="p" id="p" title="固定"></div>
+  <input id="search" placeholder="検索..." oninput="filter()">
+  <div id="tree"></div>
+</div>
+
+<div id="tip"></div>
+<div id="menu" class="menu"></div>
+
+<script>
+// データ初期化
+let d = JSON.parse(localStorage.getItem('m')||'{"JS":{"d.js":"function debounce(f,t){let i;return(...a)=>{clearTimeout(i);i=setTimeout(()=>f(...a),t)}}","util.js":"const log=console.log"},"HTML":{"form.html":"<form><input><button>送信</button></form>"}}');
+localStorage.setItem('m',JSON.stringify(d));
+
+const s=document.getElementById('s'), t=document.getElementById('t'), p=document.getElementById('p'), tip=document.getElementById('tip'), menu=document.getElementById('menu');
+let pin=0, tm, ctx={c:'',f:''};
+
+// ツリー生成
+function r(){ 
+  const tree=document.getElementById('tree'); tree.innerHTML='';
+  Object.keys(d).sort().forEach(c=>{
+    const cd=document.createElement('div'); 
+    cd.className='c'; 
+    cd.dataset.cat=c;
+    cd.innerHTML=`<h3 class="folder" title="${c}">${c}</h3><div class="files"></div>`;
+    const fd = cd.querySelector('.files');
+    fd.style.display = 'none';
+    cd.querySelector('h3.folder').onclick = e => { fd.style.display = fd.style.display==='none'?'block':'none'; }
+    Object.keys(d[c]).sort().forEach(f=>{
+      const fi=document.createElement('div'); 
+      fi.className='file'; 
+      fi.textContent=f; 
+      fi.dataset.v=d[c][f]; 
+      fi.dataset.name=f; 
+      fi.dataset.cat=c;
+      fi.oncontextmenu=e=>{e.preventDefault();ctx={c,f};showMenu(e,'file');};
+      fi.onmouseenter=e=>{tip.textContent=e.target.dataset.v; tip.style.display='block'; tip.style.left=(e.pageX+10)+'px'; tip.style.top=(e.pageY+10)+'px';};
+      fi.onmousemove=e=>{tip.style.left=(e.pageX+10)+'px'; tip.style.top=(e.pageY+10)+'px';};
+      fi.onmouseleave=()=>{tip.style.display='none';};
+      fd.appendChild(fi);
+    });
+    cd.oncontextmenu=e=>{e.preventDefault();ctx={c};showMenu(e,'cat');};
+    tree.appendChild(cd);
+  });
+  filter();
+}
+
+// 検索フィルタ
+function filter(){
+  const q = document.getElementById('search').value.toLowerCase();
+  document.querySelectorAll('.c').forEach(cat=>{
+    const catName = cat.dataset.cat.toLowerCase();
+    let showCat = catName.includes(q);
+    cat.querySelectorAll('.file').forEach(f=>{
+      const fileName = f.dataset.name.toLowerCase();
+      const match = fileName.includes(q) || catName.includes(q);
+      f.style.display = match ? '' : 'none';
+      if(match) showCat = true;
+    });
+    cat.style.display = showCat ? '' : 'none';
+  });
+}
+
+// 右クリックメニュー
+function showMenu(e,type){
+  menu.innerHTML='';
+  if(type==='cat'){
+    menu.innerHTML+=`<div onclick="addMemo('${ctx.c}')">新規メモ</div>`;
+    menu.innerHTML+=`<div onclick="addFolder()">新規フォルダ</div>`;
+    menu.innerHTML+=`<div onclick="delMemo('${ctx.c}')">削除</div>`;
+  }
+  if(type==='file'){
+    menu.innerHTML+=`<div onclick="delMemo('${ctx.c}','${ctx.f}')">削除</div>`;
+  }
+  menu.style.display='block'; 
+  menu.style.left=e.pageX+'px'; 
+  menu.style.top=e.pageY+'px';
+}
+document.addEventListener('click',()=>{menu.style.display='none';});
+
+// メモ・フォルダ操作（確認ダイアログなし）
+function addMemo(cat){
+  const name = prompt('ファイル名'); 
+  const content = prompt('メモ内容','// メモ');
+  if(!name || !content) return;
+  if(!d[cat]) d[cat] = {}; 
+  d[cat][name] = content; 
+  save(); r();
+}
+function addFolder(){
+  const name = prompt('フォルダ名');
+  if(!name) return;
+  if(d[name]) { alert('同名のフォルダがあります'); return; }
+  d[name] = {}; 
+  save(); r();
+}
+function delMemo(cat, file){
+  if(file){ 
+    delete d[cat][file]; 
+    if(!Object.keys(d[cat]).length) delete d[cat]; 
+  } else { 
+    delete d[cat]; 
+  }
+  save(); r(); 
+}
+
+// 保存
+function save(){ localStorage.setItem('m',JSON.stringify(d)); }
+
+// サイドバー開閉
+function o(){ if(pin)return; clearTimeout(tm); s.classList.add('o'); }
+function c(){ if(pin)return; tm=setTimeout(()=>{s.classList.remove('o');},600); }
+t.onmouseenter=o; s.onmouseenter=o; s.onmouseleave=c;
+
+// ピン
+p.onclick=()=>{ pin=!pin; p.textContent=pin?'':''; p.title=pin?'解除':'固定'; };
+
+// ESCで検索クリア
+document.addEventListener('keydown', e=>{ if(e.key==='Escape') document.getElementById('search').value=''; filter(); });
+
+// 初期化
+r();
+</script>
+</body>
+</html>
